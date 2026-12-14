@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SkiFree (WebAssembly)</title>
+  <link rel="icon" type="image/png" href="favicon.png" />
+  <style>
+    :root {
+      --win-bg: #c0c0c0;
+      --win-light: #ffffff;
+      --win-mid: #dfdfdf;
+      --win-dark: #808080;
+      --win-darker: #000000;
+      --win-title: #000080;
+      --win-title-text: #ffffff;
+      --font-ui: "MS Sans Serif", "Tahoma", "Segoe UI", system-ui, -apple-system, sans-serif;
+      --font-mono: "Fixedsys", "Courier New", Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #008080;
+      font-family: var(--font-ui);
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+      background: var(--win-bg);
+      border: 2px solid var(--win-darker);
+    }
+
+    /* Classic Win3.1/95 Title Bar */
+    .titlebar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 28px;
+      padding: 2px 6px;
+      background: linear-gradient(90deg, #000080, #1084d0);
+      color: var(--win-title-text);
+      font-weight: 700;
+      font-size: 13px;
+      letter-spacing: 0.2px;
+      flex-shrink: 0;
+    }
+
+    .titlebar-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .titlebar-left img {
+      width: 16px;
+      height: 16px;
+      image-rendering: pixelated;
+    }
+
+    .titlebar-title {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .course-pill {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 7px;
+      background: rgba(255, 255, 255, 0.2);
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      border-radius: 2px;
+    }
+
+    /* Menu / Action Bar */
+    .menubar {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 4px;
+      padding: 3px 6px;
+      background: var(--win-bg);
+      border-bottom: 1px solid var(--win-dark);
+      box-shadow: inset 0 1px 0 var(--win-light);
+      flex-shrink: 0;
+    }
+
+    .win-btn {
+      font-family: var(--font-ui);
+      font-size: 12px;
+      color: #000;
+      background: var(--win-bg);
+      border-top: 2px solid var(--win-light);
+      border-left: 2px solid var(--win-light);
+      border-right: 2px solid var(--win-darker);
+      border-bottom: 2px solid var(--win-darker);
+      box-shadow: inset -1px -1px 0 var(--win-dark), inset 1px 1px 0 var(--win-mid);
+      padding: 2px 9px;
+      cursor: pointer;
+      line-height: 1.3;
+    }
+
+    .win-btn:hover {
+      background: #cfcfcf;
+    }
+
+    .win-btn:active, .win-btn.active {
+      border-top: 2px solid var(--win-darker);
+      border-left: 2px solid var(--win-darker);
+      border-right: 2px solid var(--win-light);
+      border-bottom: 2px solid var(--win-light);
+      box-shadow: inset 1px 1px 0 var(--win-dark);
+      padding: 3px 8px 1px 10px;
+    }
+
+    .win-btn.fast-on {
+      background: #ffe066;
+      font-weight: 700;
+    }
+
+    .menubar-spacer {
+      flex: 1;
+    }
+
+    .menubar-hint {
+      font-size: 11px;
+      color: #333;
+      padding-right: 4px;
+    }
+
+    @media (max-width: 720px) {
+      .menubar-hint { display: none; }
+    }
+
+    /* Main Slope Viewport */
+    .stage {
+      position: relative;
+      flex: 1;
+      background: #ffffff;
+      overflow: hidden;
+      cursor: crosshair;
+    }
+
+    #ski-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+
+    /* Authentic SkiStatus Box (top-right) */
+    .status-box {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      background: #ffffff;
+      border: 2px solid #000000;
+      box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.2);
+      padding: 4px 8px;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      line-height: 1.25;
+      color: #000000;
+      pointer-events: none;
+      min-width: 174px;
+    }
+
+    .status-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      white-space: pre;
+    }
+
+    .status-label {
+      font-weight: 700;
+    }
+
+    /* Center Banners (Paused / Eaten) */
+    .overlay-banner {
+      position: absolute;
+      left: 50%;
+      top: 20px;
+      transform: translateX(-50%);
+      background: #ffffcc;
+      color: #000000;
+      border: 2px solid #000000;
+      box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.3);
+      padding: 8px 16px;
+      font-size: 13px;
+      font-weight: 700;
+      text-align: center;
+      display: none;
+      z-index: 5;
+    }
+
+    .overlay-banner.visible {
+      display: block;
+    }
+
+    /* Win3.1 Modal Dialogs (High Scores / Help) */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.35);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 20;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .win-dialog {
+      background: var(--win-bg);
+      border-top: 2px solid var(--win-light);
+      border-left: 2px solid var(--win-light);
+      border-right: 2px solid var(--win-darker);
+      border-bottom: 2px solid var(--win-darker);
+      box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.35);
+      width: min(440px, 92vw);
+      max-height: 86vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .win-dialog-body {
+      padding: 12px 14px;
+      font-size: 13px;
+      color: #000;
+      overflow-y: auto;
+    }
+
+    .win-dialog-footer {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      padding: 8px 14px 12px;
+    }
+
+    .scores-pre {
+      background: #ffffff;
+      border: 2px inset var(--win-dark);
+      padding: 10px 12px;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      margin: 8px 0 0;
+      white-space: pre;
+      line-height: 1.4;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 4px;
+      margin-bottom: 6px;
+    }
+
+    .help-grid {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 6px 12px;
+      margin: 8px 0;
+      font-size: 12px;
+    }
+
+    .kbd {
+      font-family: var(--font-mono);
+      background: #fff;
+      border: 1px solid #666;
+      padding: 0 5px;
+      border-radius: 2px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .tips-box {
+      margin-top: 10px;
+      padding: 8px 10px;
+      background: #ffffe1;
+      border: 1px solid #808000;
+      font-size: 12px;
+      line-height: 1.4;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <div class="titlebar">
+      <div class="titlebar-left">
+        <img src="favicon.png" alt="SkiFree icon" />
+        <span id="window-title" class="titlebar-title">SkiFree</span>
+        <span id="course-pill" class="course-pill">Free Ski</span>
+      </div>
+      <span style="font-size:11px;font-weight:400;opacity:0.9;">WASM Port</span>
+    </div>
+
+    <div class="menubar">
+      <button id="btn-new" class="win-btn" title="Start a new run (F2)">New Game (F2)</button>
+      <button id="btn-pause" class="win-btn" title="Pause / Resume (F3)">Pause (F3)</button>
+      <button id="btn-fast" class="win-btn" title="Toggle 2x Fast Mode to outrun the Yeti (F)">Fast Mode (F): OFF</button>
+      <button id="btn-sound" class="win-btn" title="Toggle retro synthesized sound effects">Sound: ON</button>
+      <button id="btn-scores" class="win-btn">High Scores</button>
+      <button id="btn-help" class="win-btn">Controls</button>
+      <span class="menubar-spacer"></span>
+      <span class="menubar-hint">Mouse or Arrows to ski &bull; Click / Space to jump &amp; tricks &bull; F = Fast Mode</span>
+    </div>
+
+    <div id="stage" class="stage">
+      <canvas id="ski-canvas"></canvas>
+
+      <div class="status-box" aria-live="off">
+        <div class="status-row"><span class="status-label">Time:</span><span id="st-time"> 0:00:00.00</span></div>
+        <div class="status-row"><span class="status-label">Dist:</span><span id="st-dist">    0m</span></div>
+        <div class="status-row"><span class="status-label">Speed:</span><span id="st-speed">    0m/s</span></div>
+        <div class="status-row"><span class="status-label">Style:</span><span id="st-style">      0</span></div>
+      </div>
+
+      <div id="overlay-banner" class="overlay-banner"></div>
+    </div>
+  </div>
+
+  <!-- High Scores Dialog -->
+  <div id="modal-scores" class="modal-backdrop">
+    <div class="win-dialog" role="dialog" aria-labelledby="scores-title">
+      <div class="titlebar">
+        <div class="titlebar-left"><span id="scores-title">High Scores</span></div>
+      </div>
+      <div class="win-dialog-body">
+        <div class="tabs">
+          <button class="win-btn score-tab" data-course="0">Slalom</button>
+          <button class="win-btn score-tab" data-course="1">Freestyle</button>
+          <button class="win-btn score-tab" data-course="2">Tree Slalom</button>
+        </div>
+        <pre id="scores-text" class="scores-pre"></pre>
+      </div>
+      <div class="win-dialog-footer">
+        <button id="btn-scores-clear" class="win-btn">Reset Scores</button>
+        <button id="btn-scores-ok" class="win-btn">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Controls & Easter Eggs Dialog -->
+  <div id="modal-help" class="modal-backdrop">
+    <div class="win-dialog" role="dialog" aria-labelledby="help-title">
+      <div class="titlebar">
+        <div class="titlebar-left"><span id="help-title">SkiFree Controls &amp; Tips</span></div>
+      </div>
+      <div class="win-dialog-body">
+        <div class="help-grid">
+          <span class="kbd">Mouse</span><span>Steer relative to skier; move in air to rotate</span>
+          <span class="kbd">Click / Space</span><span>Jump on ground, perform flips &amp; tricks in midair</span>
+          <span class="kbd">&larr; &rarr; &darr; &uarr;</span><span>Steer, tuck straight down, sidestep uphill, or do air tricks</span>
+          <span class="kbd">Numpad 0-9</span><span>Classic original numpad directional controls &amp; hop</span>
+          <span class="kbd">F</span><span>Toggle <strong>Fast Mode</strong> (2&times; speed to outrun the Yeti!)</span>
+          <span class="kbd">F2</span><span>New Game / Restart from top of mountain</span>
+          <span class="kbd">F3 / P</span><span>Pause / Resume</span>
+        </div>
+        <div class="tips-box">
+          <strong>Original Courses &amp; Secrets (preserved from ski32.exe):</strong><br />
+          &bull; <strong>Slalom</strong> (left): Pass left of red flags, right of blue flags (+5s penalty per miss).<br />
+          &bull; <strong>Freestyle</strong> (center): Hit rainbow ramps &amp; bumps, do flips in midair!<br />
+          &bull; <strong>Tree Slalom</strong> (right): 1000m slalom through dense forest.<br />
+          &bull; <strong>Easter eggs:</strong> Hit a dead tree midair to set it on fire, then jump over it for +1000 pts! Hit a stump uphill to turn it into a mushroom (+100 pts to jump over). Watch out for the <strong>Abominable Snow Monster</strong> at 2000m (and the other 3 border Yetis)!
+        </div>
+      </div>
+      <div class="win-dialog-footer">
+        <button id="btn-help-ok" class="win-btn">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="skifree.js"></script>
+</body>
+</html>
